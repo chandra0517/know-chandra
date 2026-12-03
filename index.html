@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How Well Do You Know Me?</title>
+<meta name="description" content="Prove you actually know me.">
+<meta name="theme-color" content="#030a05">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script>
+/* =====================================================================
+   ✏️  EDIT THIS PART — everything about the game lives here.
+
+   firebaseUrl: paste your Firebase Realtime Database URL here to turn on
+                the SHARED online leaderboard (see README / setup steps).
+                Leave it "" and the leaderboard is saved on each device only.
+
+   Every round is worth 0–100 points. Speed games score by how fast/well
+   you do. Round types:
+     mc        → multiple choice (100 if right). answer = index (0 = first)
+     reaction  → tap when it turns green. 100 at ≤ best ms, 0 at ≥ worst ms
+     targets   → tap `count` nodes in `seconds` — leftover time = bonus
+     stroop    → tap the INK COLOR of the word, `count` in `seconds`
+     type      → type `word` fast. 100 at ≤ best ms, 0 at ≥ worst ms
+     memory    → sequence gets longer each level, from `start` up to `max`
+     math      → `count` quick sums in `seconds`
+     stopwatch → stop the hidden timer at `target` seconds
+     glitch    → find the odd character, `count` grids in `seconds`
+     mash      → tap as many times as possible in `seconds`; `taps` = 100 pts
+     cheesetap → tap the 🧀, avoid the decoys, for `seconds`
+     count     → cheese flashes for a moment — how many were there?
+     arrows    → tap the matching arrow as many times as you can in `seconds`
+     shade     → find the slightly different square; it gets harder
+     numbers   → tap 1 → 16 in order as fast as you can
+   Multiple-choice options are shuffled every play.
+   Rounds play in the order listed — rearrange or delete freely.
+   ===================================================================== */
+const QUIZ = {
+  name: "Chandra",
+  firebaseUrl: "",   // e.g. "https://know-chandra-default-rtdb.firebaseio.com"
+
+  // Typed out like a terminal after the player logs in, before round 1
+  intro: [
+    "How well do you know your 동기?",
+    "How well do you know your 여친?",
+    "...",
+    "How well do you know your 여친's 동기?",
+    "",
+    "First off: three questions I don't think any of u would reasonably know. Just guess.",
+    "",
+    "⚠ PHONE ONLY to keep it fair. No laptops.",
+  ],
+  // Shown after round number `interludeAfter`
+  interludeAfter: 3,
+  interlude: [
+    "SIKE!",
+    "Time for more fun.",
+    "",
+    "You only have one shot…",
+    "one opportunity to make me proud!",
+  ],
+  rounds: [
+    { type: "mc", label: "Q_HOSPITAL", q: "Which hospital was I born at?",
+      choices: ["Evanston Children's Hospital", "Northwestern Memorial Hospital", "Lurie Children's Hospital", "St. Francis Hospital"],
+      answer: 3, roast: "You weren't there, but still." },
+    { type: "mc", label: "Q_PODCAST", q: "What's my favorite podcast right now?",
+      choices: ["Andrew Huberman Podcast", "HealthyGamerGG", "Cortex", "Lex Fridman Podcast"],
+      answer: 1 },
+    { type: "mc", label: "Q_SCHOOL", q: "What's the name of my elementary school?",
+      choices: ["Eisenhower Elementary School", "Lincoln Elementary School", "Washington Elementary School", "Mark Delay Elementary School"],
+      answer: 3 },
+    { type: "reaction",  title: "THINK_FAST.exe", best: 180, worst: 600 },
+    { type: "cheesetap", title: "CHEESE_TAP.exe", seconds: 10 },
+    { type: "targets",   title: "WHACK_A_NODE.exe", count: 8, seconds: 6 },
+    { type: "stroop",    title: "COLOR_JAM.exe", count: 6, seconds: 9 },
+    { type: "type",      title: "CHEESE_RACE.exe", word: "cheese", best: 1000, worst: 4000 },
+    { type: "memory",    title: "MEMORY_DUMP.exe", start: 3, max: 8 },
+    { type: "count",     title: "CHEESE_COUNT.exe", min: 9, max: 17, flashMs: 1500 },
+    { type: "math",      title: "QUICK_MATH.exe", count: 5, seconds: 15 },
+    { type: "arrows",    title: "ARROW_RUSH.exe", seconds: 10 },
+    { type: "stopwatch", title: "BLIND_TIMER.exe", target: 3 },
+    { type: "shade",     title: "SPOT_THE_SHADE.exe", seconds: 15 },
+    { type: "glitch",    title: "FIND_THE_GLITCH.exe", count: 3, seconds: 12 },
+    { type: "numbers",   title: "NUMBER_HUNT.exe", best: 7000, worst: 25000 },
+    { type: "mash",      title: "BRUTE_FORCE.exe", taps: 45, seconds: 5 },
+  ],
+};
+</script>
+<style>
+  :root{
+    --bg:#030a05; --g:#39ff6a; --g2:#1fae47; --dim:#0f5a26; --faint:#0a2a14;
+    --bad:#ff3b5c; --warn:#ffd23b; --glow:0 0 6px #39ff6a99, 0 0 18px #39ff6a33;
+    --mono:"Share Tech Mono", ui-monospace, Menlo, monospace; --pix:"VT323", var(--mono);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%}
+  body{
+    font-family:var(--mono);color:var(--g);background:var(--bg);
+    background-image:linear-gradient(#39ff6a08 1px,transparent 1px),linear-gradient(90deg,#39ff6a08 1px,transparent 1px);
+    background-size:28px 28px;
+    display:flex;justify-content:center;padding:max(20px,env(safe-area-inset-top)) 16px 36px;
+    text-shadow:0 0 4px #39ff6a66;
+  }
+  /* CRT scanlines + vignette */
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;
+    background:repeating-linear-gradient(0deg,#0000 0 2px,#0006 2px 3px);mix-blend-mode:multiply}
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:51;
+    background:radial-gradient(ellipse at center,#0000 55%,#000c 100%);animation:flick 4s infinite}
+  @keyframes flick{0%,100%{opacity:1}50%{opacity:.92}52%{opacity:.75}54%{opacity:.95}}
+
+  .app{width:100%;max-width:460px;display:flex;flex-direction:column;gap:16px}
+  .screen{display:none;flex-direction:column;gap:16px;animation:in .3s steps(4)}
+  .screen.on{display:flex}
+  @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  .bootlog{font-size:.85rem;color:var(--g2);white-space:pre-wrap;line-height:1.5;min-height:6.5em}
+  h1{font-family:var(--pix);font-weight:400;font-size:clamp(2.6rem,12vw,3.6rem);line-height:.9;margin:0;text-shadow:var(--glow);text-transform:uppercase}
+  h1 .nm{color:#000;background:var(--g);padding:0 .15em;text-shadow:none;display:inline-block;animation:glitch 3s infinite}
+  @keyframes glitch{0%,92%,100%{transform:none;clip-path:none}93%{transform:translate(-3px,1px);clip-path:inset(0 0 55% 0)}95%{transform:translate(3px,-1px);clip-path:inset(45% 0 0 0)}97%{transform:translate(-1px,0)}}
+  .cursor::after{content:"█";animation:blink 1s steps(1) infinite;margin-left:2px}
+  @keyframes blink{50%{opacity:0}}
+  .sub{color:var(--g2);margin:0}
+
+  .card{border:1px solid var(--g2);background:#04140a;padding:18px;position:relative;box-shadow:inset 0 0 24px #39ff6a10, 0 0 14px #39ff6a1a}
+  .card::before{content:attr(data-tag);position:absolute;top:-.75em;left:12px;background:var(--bg);padding:0 6px;font-size:.75rem;color:var(--g2);letter-spacing:.1em}
+  label{display:block;margin-bottom:8px;color:var(--g2)}
+  input{
+    width:100%;font:inherit;font-size:1.15rem;padding:12px 14px;border:1px solid var(--g2);background:#000;color:var(--g);
+    outline:none;caret-color:var(--g);text-shadow:inherit;border-radius:0;
+  }
+  input:focus{border-color:var(--g);box-shadow:0 0 0 1px var(--g), var(--glow)}
+  input::placeholder{color:var(--dim)}
+  .btn{
+    font:inherit;font-size:1.1rem;width:100%;padding:14px;border:1px solid var(--g);background:var(--g);color:#000;
+    cursor:pointer;text-transform:uppercase;letter-spacing:.08em;box-shadow:var(--glow);border-radius:0;text-shadow:none;
+  }
+  .btn:active{background:var(--g2)}
+  .btn.alt{background:transparent;color:var(--g);text-shadow:inherit}
+  .btn:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
+
+  .top{display:flex;justify-content:space-between;color:var(--g2);font-size:.9rem}
+  .bar{height:14px;border:1px solid var(--g2);padding:2px}
+  .bar i{display:block;height:100%;width:0;transition:width .4s steps(8);
+    background:repeating-linear-gradient(90deg,var(--g) 0 8px,transparent 8px 10px);box-shadow:var(--glow)}
+  .qnum{color:var(--g2);font-size:.85rem;letter-spacing:.12em}
+  .qtext{font-family:var(--pix);font-size:2rem;line-height:1.05;margin:6px 0 0}
+  .qtext::before{content:"> ";color:var(--g2)}
+
+  .choices{display:flex;flex-direction:column;gap:10px}
+  .choice{
+    font:inherit;font-size:1.02rem;text-align:left;padding:13px 14px;border:1px solid var(--dim);background:#020904;color:var(--g);
+    cursor:pointer;display:flex;gap:12px;align-items:center;text-shadow:inherit;border-radius:0;transition:border-color .15s, background .15s;
+  }
+  .choice:hover{border-color:var(--g)}
+  .choice .k{flex:none;color:var(--g2)}
+  .choice.right{background:var(--g);color:#000;border-color:var(--g);text-shadow:none;box-shadow:var(--glow)}
+  .choice.right .k{color:#000}
+  .choice.wrong{background:var(--bad);color:#000;border-color:var(--bad);text-shadow:none;animation:shake .3s}
+  .choice.wrong .k{color:#000}
+  .choice.dim{opacity:.3}
+  @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+
+  .feedback{min-height:1.5em;text-align:center;font-size:1.05rem}
+  .feedback.good{color:var(--g)} .feedback.bad{color:var(--bad);text-shadow:0 0 6px #ff3b5c88}
+
+  .score-big{font-family:var(--pix);font-size:6rem;line-height:.9;text-align:center;text-shadow:var(--glow)}
+  .score-big small{font-size:2rem;color:var(--g2)}
+  .verdict{font-family:var(--pix);text-align:center;font-size:1.8rem;margin:0}
+  .grid{text-align:center;font-size:.95rem;letter-spacing:0;word-break:break-all}
+  .lb h2{font-family:var(--pix);font-weight:400;font-size:1.6rem;margin:0 0 8px}
+  .lb ol{margin:0;padding-left:1.8em}
+  .lb li{padding:3px 0}
+  .lb li>div{display:flex;justify-content:space-between}
+  .lb .empty{color:var(--g2);margin:8px 0 0;font-size:.92rem}
+  .row{display:flex;gap:10px}
+  .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(90px);background:#000;border:1px solid var(--g);color:var(--g);
+    padding:10px 16px;transition:transform .3s;z-index:60;box-shadow:var(--glow)}
+  .toast.show{transform:translateX(-50%) translateY(0)}
+
+  /* mini games */
+  .pad{
+    height:300px;border:1px solid var(--g2);display:grid;place-items:center;text-align:center;font-family:var(--pix);
+    font-size:2.4rem;user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:pointer;padding:16px;background:#020904;
+  }
+  .pad.wait{border-color:var(--bad);color:var(--bad);text-shadow:0 0 8px #ff3b5c99;background:#140306}
+  .pad.go{background:var(--g);color:#000;text-shadow:none;box-shadow:var(--glow)}
+  .arena{position:relative;height:340px;border:1px solid var(--g2);background:#020904;overflow:hidden;touch-action:manipulation}
+  .dot{position:absolute;width:56px;height:56px;border:2px solid var(--g);display:grid;place-items:center;cursor:pointer;
+    font-size:1.6rem;box-shadow:var(--glow);animation:pop .12s steps(3);background:#000}
+  .dot::before,.dot::after{content:"";position:absolute;background:var(--g)}
+  .dot::before{width:2px;height:70%} .dot::after{height:2px;width:70%}
+  @keyframes pop{from{transform:scale(.3)}to{transform:scale(1)}}
+  .hud{display:flex;justify-content:space-between;color:var(--g2)}
+  .word{font-family:var(--pix);font-size:3.2rem;text-align:center;letter-spacing:.06em;text-shadow:var(--glow)}
+  .memgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .mem{font:inherit;font-size:2.6rem;height:105px;border:1px solid var(--g2);background:#020904;color:var(--g);cursor:pointer;border-radius:0;text-shadow:inherit;transition:background .08s}
+  .mem.lit{background:var(--g);color:#000;box-shadow:var(--glow);text-shadow:none}
+  .mem:disabled{cursor:default}
+  .stroopword{font-family:var(--pix);font-size:4rem;text-align:center;letter-spacing:.08em;line-height:1}
+  .cgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cgrid .choice{justify-content:center}
+  .glitchgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .gcell{font:inherit;font-size:1.5rem;aspect-ratio:1;border:1px solid var(--faint);background:#020904;color:var(--g);cursor:pointer;border-radius:0;padding:0;text-shadow:inherit}
+  .gcell:active{background:var(--faint)}
+  .bigtimer{font-family:var(--pix);font-size:5rem;text-align:center;text-shadow:var(--glow);line-height:1}
+  .mashbtn{height:220px;font-family:var(--pix);font-size:2.6rem}
+  .confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:40}
+  .confetti i{position:absolute;top:-30px;font-family:var(--pix);font-size:1.4rem;color:var(--g);text-shadow:var(--glow);animation:fall linear forwards}
+  @keyframes fall{to{transform:translateY(115vh)}}
+</style><style>
+  .pts{font-family:var(--pix);font-size:1.6rem;color:var(--g)}
+  .brk{display:flex;flex-direction:column;gap:5px;font-size:.82rem}
+  .brow{display:grid;grid-template-columns:1fr 90px 34px;gap:8px;align-items:center}
+  .brow .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--g2)}
+  .brow .b{height:8px;border:1px solid var(--dim)}
+  .brow .b i{display:block;height:100%;background:var(--g);box-shadow:var(--glow)}
+  .brow .v{text-align:right}
+  .lbrow{cursor:pointer;padding:6px 0;border-bottom:1px dashed var(--faint)}
+  .lbrow .main{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:baseline}
+  .lbrow .rk{color:var(--g2)}
+  .lbrow.me .nm2{background:var(--g);color:#000;text-shadow:none;padding:0 4px}
+  .lbrow .brk{margin:8px 0 4px;display:none}
+  .lbrow.open .brk{display:flex}
+  .lbhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  .lbhead h2{margin:0}
+  .mini{font:inherit;font-size:.8rem;background:none;border:1px solid var(--dim);color:var(--g2);padding:4px 8px;cursor:pointer;border-radius:0}
+  details{margin-top:10px} summary{cursor:pointer;color:var(--g2)}
+  .rec{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:.85rem;margin-top:8px}
+  .rec span:nth-child(odd){color:var(--g2)}
+  .status{font-size:.78rem;color:var(--dim);margin-top:8px}
+  .item{position:absolute;font-size:2.6rem;line-height:1;cursor:pointer;user-select:none;-webkit-user-select:none;animation:pop .12s steps(3);text-shadow:none}
+  .floater{position:absolute;font-family:var(--pix);font-size:1.6rem;pointer-events:none;animation:up .6s forwards}
+  @keyframes up{to{transform:translateY(-30px);opacity:0}}
+  .cross{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .cross .choice{justify-content:center;font-size:2rem;height:80px}
+  .shadegrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .shadegrid button{aspect-ratio:1;border:1px solid #000;cursor:pointer;border-radius:0}
+  .numgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .numgrid .gcell{font-size:1.8rem;aspect-ratio:1}
+  .numgrid .gcell.hit{background:var(--g);color:#000;text-shadow:none}
+  .rank{text-align:center;color:var(--g2)}
+  .tlog{font-family:var(--pix);font-size:1.9rem;line-height:1.15;white-space:pre-wrap;text-shadow:var(--glow);word-break:keep-all}
+  .tlog .ln{display:block;min-height:1.15em}
+  .tlog .ln::before{content:"> ";color:var(--g2)}
+  .tlog .ln.blank::before{content:""}
+  .tlog .ln.huge{font-size:4.2rem;line-height:1;color:#000;background:var(--g);display:inline-block;padding:0 .15em;text-shadow:none;animation:glitch 2s infinite}
+  .tlog .ln.huge::before{content:""}
+  .tlog .ln.warn{color:var(--warn);text-shadow:0 0 8px #ffd23b88}
+  .tlog.cursor::after{font-size:1.9rem}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- START -->
+  <section class="screen on" id="s-start">
+    <div class="bootlog" id="bootlog"></div>
+    <h1>How well do you know <span class="nm" id="ownerName"></span>?</h1>
+    <p class="sub" id="startSub"></p>
+    <div class="card" data-tag="LOGIN">
+      <label for="player">&gt; enter_username:</label>
+      <input id="player" maxlength="16" placeholder="your name" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div style="height:12px"></div>
+      <button class="btn" id="startBtn" disabled>[ Initiate ]</button>
+    </div>
+    <div class="card lb" data-tag="LEADERBOARD" id="lbStart"></div>
+  </section>
+
+  <!-- INTRO / INTERLUDE -->
+  <section class="screen" id="s-intro">
+    <div class="card" data-tag="TRANSMISSION" style="min-height:60vh;display:flex;flex-direction:column;justify-content:space-between;gap:20px">
+      <div class="tlog" id="tlog"></div>
+      <button class="btn" id="tbtn" style="visibility:hidden"></button>
+    </div>
+  </section>
+
+  <!-- PLAY -->
+  <section class="screen" id="s-quiz">
+    <div class="top"><span id="qCount"></span><span id="liveScore"></span></div>
+    <div class="bar"><i id="barFill"></i></div>
+    <div id="stage" style="display:flex;flex-direction:column;gap:16px"></div>
+    <div class="feedback" id="feedback"></div>
+  </section>
+
+  <!-- RESULT -->
+  <section class="screen" id="s-result">
+    <div class="card" data-tag="RESULTS" style="display:flex;flex-direction:column;gap:12px">
+      <div class="score-big"><span id="finalScore"></span><small id="finalTotal"></small></div>
+      <p class="verdict" id="verdict"></p>
+      <div class="rank" id="rank"></div>
+      <div class="grid" id="grid"></div>
+    </div>
+    <div class="row">
+      <button class="btn" id="shareBtn">Share</button>
+      <button class="btn alt" id="againBtn">Reboot</button>
+    </div>
+    <div class="card" data-tag="BREAKDOWN"><div class="brk" id="myBreak"></div></div>
+    <div class="card lb" data-tag="LEADERBOARD" id="lbEnd"></div>
+  </section>
+
+</div>
+<div class="toast" id="toast"></div>
+<div class="confetti" id="confetti"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const R = QUIZ.rounds;
+const TOTAL = R.length;
+const MAX = TOTAL * 100;
+const DB = (QUIZ.firebaseUrl || "").trim().replace(/\/+$/, "");
+const LOCAL_KEY = "kmq-v4-" + QUIZ.name;
+const labelOf = r => r.label || r.title || r.q;
+
+const VERDICTS = [
+  [0.9,  "ROOT ACCESS. Okay stalker 👀"],
+  [0.75, "ADMIN: certified bestie"],
+  [0.6,  "USER: you pay attention"],
+  [0.4,  "GUEST: mid friendship energy"],
+  [0.2,  "UNKNOWN: do we know each other?"],
+  [0,    "INTRUDER DETECTED 🚨"],
+];
+
+let player = "", idx = 0, total = 0, results = [], stats = {}, timers = [], finished = false;
+
+$("ownerName").textContent = QUIZ.name;
+$("startSub").textContent = `${TOTAL} rounds · up to 100 pts each · faster = more points. No googling.`;
+
+(function boot(){
+  const desktop = !matchMedia("(pointer: coarse)").matches;
+  const lines = ["> booting friendship_test v3.0 ...", ...(desktop ? ["> ⚠ desktop detected. play on your PHONE."] : []), "> loading memories ......... OK", DB ? "> uplink to leaderboard .... OK" : "> leaderboard ......... LOCAL", `> ${TOTAL} challenges armed. ${MAX} pts available.`];
+  const log = $("bootlog"); let i = 0, j = 0;
+  (function tick(){
+    if(i >= lines.length){ log.classList.add("cursor"); return; }
+    log.textContent += lines[i][j++] || "";
+    if(j > lines[i].length){ log.textContent += "\n"; i++; j = 0; setTimeout(tick, 120); }
+    else setTimeout(tick, 12);
+  })();
+})();
+
+/* ---------- helpers ---------- */
+function show(id){ document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === id)); window.scrollTo(0,0); }
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const rnd = (a,b) => a + Math.floor(Math.random()*(b-a+1));
+const clamp = v => Math.max(0, Math.min(100, Math.round(v)));
+const lin = (v, best, worst) => clamp(100 * (worst - v) / (worst - best));   // 100 at best, 0 at worst
+function shuffle(a){ a=[...a]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
+const every = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
+const clearTimers = () => { timers.forEach(t => { clearTimeout(t); clearInterval(t); }); timers = []; };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; };
+const secs = ms => (ms/1000).toFixed(2) + "s";
+function setFb(text, kind){ const f = $("feedback"); f.textContent = text; f.className = "feedback " + (kind||""); }
+
+function countdown(seconds, clockEl, onEnd){
+  const end = performance.now() + seconds*1000;
+  every(() => {
+    const left = Math.max(0, end - performance.now());
+    if(clockEl) clockEl.textContent = (left/1000).toFixed(1) + "s";
+    if(left <= 0) onEnd();
+  }, 50);
+  return () => Math.max(0, end - performance.now());
+}
+function hud(a, b){
+  const h = el("div","hud"); const l = el("span",null,a); const r = el("span",null,b);
+  h.append(l, r); return [h, l, r];
+}
+function header(label, text){ const c = el("div","card"); c.dataset.tag = label; c.append(el("p","qtext",text)); return c; }
+function startBtn(label, onGo, parent){
+  const b = el("button","btn",label || "[ Run ]");
+  b.onclick = () => { b.remove(); onGo(); };
+  (parent || $("stage")).append(b); return b;
+}
+/* timed-challenge score: 70 for completion share, +30 bonus for time left */
+const timedScore = (n, count, leftMs, totalS) => n >= count ? 70 + 30 * leftMs / (totalS*1000) : 70 * n / count;
+
+/* ---------- flow ---------- */
+$("player").addEventListener("input", e => $("startBtn").disabled = !e.target.value.trim());
+$("player").addEventListener("keydown", e => { if(e.key==="Enter" && e.target.value.trim()) start(); });
+$("startBtn").onclick = start;
+$("againBtn").onclick = () => { show("s-start"); refreshLB("lbStart"); };
+
+function start(){
+  player = $("player").value.trim().slice(0,16);
+  idx = 0; total = 0; results = []; stats = {};
+  terminal(QUIZ.intro || [], "[ Begin ]", () => { show("s-quiz"); renderRound(); });
+}
+
+/* types lines out one character at a time, then shows a continue button */
+function terminal(lines, label, onDone){
+  if(!lines.length){ onDone(); return; }
+  show("s-intro");
+  const log = $("tlog"), btn = $("tbtn");
+  log.innerHTML = ""; log.classList.remove("cursor");
+  btn.style.visibility = "hidden"; btn.textContent = label;
+  btn.onclick = () => { btn.onclick = null; onDone(); };
+  let i = 0;
+  (function nextLine(){
+    if(i >= lines.length){ log.classList.add("cursor"); btn.style.visibility = "visible"; return; }
+    const text = lines[i++];
+    const ln = el("span","ln");
+    if(!text) ln.classList.add("blank");
+    if(/^SIKE/i.test(text)) ln.classList.add("huge");
+    if(/^⚠/.test(text)) ln.classList.add("warn");
+    log.append(ln);
+    const chars = [...text]; let j = 0;
+    const pause = text === "..." ? 120 : 9;
+    (function tick(){
+      if(j < chars.length){ ln.textContent += chars[j++]; setTimeout(tick, text === "..." ? 380 : 28 + Math.random()*30); }
+      else setTimeout(nextLine, text === "" ? 150 : 520 + pause);
+    })();
+  })();
+}
+
+function renderRound(){
+  clearTimers(); finished = false;
+  const r = R[idx];
+  $("qCount").textContent = `[${String(idx+1).padStart(2,"0")}/${String(TOTAL).padStart(2,"0")}]`;
+  $("liveScore").textContent = `PTS: ${total}`;
+  $("barFill").style.width = (idx/TOTAL*100) + "%";
+  setFb("");
+  const stage = $("stage"); stage.innerHTML = "";
+  GAMES[r.type](stage, r);
+}
+
+function done(points, msg){
+  if(finished) return; finished = true;
+  clearTimers();
+  const pts = clamp(points);
+  total += pts; results.push(pts);
+  if(pts < 40 && navigator.vibrate) navigator.vibrate(120);
+  $("liveScore").textContent = `PTS: ${total}`;
+  setFb(`${msg}  [+${pts}]`, pts >= 50 ? "good" : "bad");
+  setTimeout(() => {
+    idx++;
+    if(idx >= TOTAL) return finish();
+    if(idx === QUIZ.interludeAfter && QUIZ.interlude) terminal(QUIZ.interlude, "[ Let's go ]", () => { show("s-quiz"); renderRound(); });
+    else renderRound();
+  }, 1800);
+}
+
+/* ======================= GAMES ======================= */
+const GAMES = {
+  mc(stage, r){
+    stage.append(header(`QUERY_${String(idx+1).padStart(2,"0")}`, r.q));
+    const box = el("div","choices"); let locked = false;
+    shuffle(r.choices.map((text,i)=>({text,i}))).forEach((c,n) => {
+      const b = el("button","choice");
+      b.append(el("span","k",`[${"ABCD"[n]}]`), el("span",null,c.text));
+      b.dataset.i = c.i;
+      b.onclick = () => {
+        if(locked) return; locked = true;
+        const right = c.i === r.answer;
+        b.classList.add(right ? "right" : "wrong");
+        box.querySelectorAll(".choice").forEach(x => {
+          if(+x.dataset.i === r.answer) x.classList.add("right"); else if(x !== b) x.classList.add("dim");
+        });
+        done(right ? 100 : 0, right ? pick(["> ACCESS GRANTED","> correct. obviously.","> bestie behavior"]) : "> " + (r.roast || pick(["ACCESS DENIED","wrong 💀","error: friendship not found"])));
+      };
+      box.append(b);
+    });
+    stage.append(box);
+  },
+
+  reaction(stage, r){
+    stage.append(header(r.title, `Tap the instant it turns green. Faster = more points.`));
+    const pad = el("div","pad","[ TAP TO ARM ]"); stage.append(pad);
+    let state = "idle", t0 = 0;
+    pad.addEventListener("pointerdown", () => {
+      if(state === "idle"){
+        state = "wait"; pad.className = "pad wait"; pad.textContent = "STANDBY...";
+        later(() => { state = "go"; pad.className = "pad go"; pad.textContent = "TAP!"; t0 = performance.now(); }, 1500 + Math.random()*2500);
+      } else if(state === "wait"){
+        state = "over"; clearTimers(); pad.textContent = "TOO EARLY"; done(0, "> jumped the gun 💀");
+      } else if(state === "go"){
+        state = "over";
+        const ms = Math.round(performance.now() - t0); stats.reaction = ms;
+        pad.className = "pad"; pad.textContent = `${ms} ms`;
+        done(lin(ms, r.best, r.worst), `> ${ms}ms`);
+      }
+    });
+  },
+
+  targets(stage, r){
+    stage.append(header(r.title, `Hit ${r.count} nodes in ${r.seconds}s. Time left = bonus.`));
+    const [h, hits, clock] = hud(`HITS 0/${r.count}`, `${r.seconds.toFixed(1)}s`);
+    const arena = el("div","arena"); stage.append(h, arena);
+    let n = 0, over = false, left;
+    const spawn = () => {
+      arena.innerHTML = "";
+      const d = el("div","dot");
+      d.style.left = Math.random()*(arena.clientWidth - 62) + "px";
+      d.style.top  = Math.random()*(arena.clientHeight - 62) + "px";
+      d.addEventListener("pointerdown", e => {
+        e.stopPropagation(); if(over) return;
+        n++; hits.textContent = `HITS ${n}/${r.count}`;
+        if(n >= r.count){ over = true; d.remove(); done(timedScore(n, r.count, left(), r.seconds), `> all ${r.count}, ${(left()/1000).toFixed(1)}s left`); }
+        else spawn();
+      });
+      arena.append(d);
+    };
+    startBtn("[ Run ]", () => {
+      left = countdown(r.seconds, clock, () => { if(over) return; over = true; arena.innerHTML = ""; done(timedScore(n, r.count, 0, r.seconds), `> ${n}/${r.count} — time's up`); });
+      spawn();
+    });
+  },
+
+  stroop(stage, r){
+    stage.append(header(r.title, `Tap the COLOR the word is drawn in — not what it says. ${r.count} in ${r.seconds}s.`));
+    const COLORS = [["RED","#ff3b5c"],["BLUE","#3bb8ff"],["YELLOW","#ffd23b"],["PINK","#ff5cf0"]];
+    const [h, prog, clock] = hud(`0/${r.count}`, `${r.seconds.toFixed(1)}s`);
+    const card = el("div","card"); card.dataset.tag = "INPUT";
+    const word = el("div","stroopword","????"); card.append(word);
+    const grid = el("div","cgrid"); stage.append(h, card, grid);
+    let n = 0, over = false, ink, left;
+    const next = () => {
+      const w = pick(COLORS); let c; do{ c = pick(COLORS); }while(c === w);
+      ink = c[0]; word.textContent = w[0]; word.style.color = c[1]; word.style.textShadow = `0 0 10px ${c[1]}88`;
+    };
+    COLORS.forEach(([name]) => {
+      const b = el("button","choice",name); b.disabled = true;
+      b.onclick = () => {
+        if(over) return;
+        if(name !== ink){ over = true; b.classList.add("wrong"); done(timedScore(n, r.count, 0, r.seconds), `> that was ${ink}. ${n}/${r.count}`); return; }
+        n++; prog.textContent = `${n}/${r.count}`;
+        if(n >= r.count){ over = true; done(timedScore(n, r.count, left(), r.seconds), "> color decoder: online"); } else next();
+      };
+      grid.append(b);
+    });
+    startBtn("[ Run ]", () => {
+      grid.querySelectorAll("button").forEach(b => b.disabled = false); next();
+      left = countdown(r.seconds, clock, () => { if(over) return; over = true; done(timedScore(n, r.count, 0, r.seconds), `> ${n}/${r.count} — too slow`); });
+    });
+  },
+
+  type(stage, r){
+    stage.append(header(r.title, `Type “${r.word}” as fast as you can. Faster = more points.`));
+    const card = el("div","card"); card.dataset.tag = "TERMINAL"; card.style.cssText = "display:flex;flex-direction:column;gap:14px";
+    const word = el("div","word","READY?");
+    const inp = el("input"); inp.placeholder = "> _";
+    ["autocomplete","autocorrect","autocapitalize"].forEach(a => inp.setAttribute(a,"off")); inp.spellcheck = false; inp.disabled = true;
+    card.append(word, inp); stage.append(card);
+    let t0 = 0, over = false;
+    startBtn("[ Run ]", () => { inp.disabled = false; inp.value = ""; inp.focus(); word.textContent = r.word.toUpperCase(); t0 = performance.now(); }, card);
+    inp.addEventListener("input", () => {
+      if(over) return;
+      if(inp.value.trim().toLowerCase() === r.word.toLowerCase()){
+        over = true; inp.blur(); inp.disabled = true;
+        const ms = Math.round(performance.now() - t0); stats.cheese = ms; word.textContent = secs(ms);
+        done(lin(ms, r.best, r.worst), `> ${secs(ms)} 🧀`);
+      }
+    });
+  },
+
+  memory(stage, r){
+    stage.append(header(r.title, `Repeat the sequence. It gets 1 longer each level (${r.start}→${r.max}).`));
+    const [h, lvl] = hud(`LENGTH ${r.start}`, "");
+    const icons = ["▲","■","●","◆"];
+    const grid = el("div","memgrid");
+    const pads = icons.map(ic => { const b = el("button","mem",ic); b.disabled = true; grid.append(b); return b; });
+    stage.append(h, grid);
+    const seq = Array.from({length:r.start}, () => rnd(0,3));
+    let pos = 0, over = false, best = r.start - 1;
+    const score = () => 100 * (best - (r.start - 1)) / (r.max - r.start + 1);
+    const play = () => {
+      pads.forEach(b => b.disabled = true); pos = 0;
+      lvl.textContent = `LENGTH ${seq.length}`; setFb("> watch...");
+      const step = Math.max(380, 650 - seq.length*30);
+      seq.forEach((p,k) => {
+        later(() => pads[p].classList.add("lit"), 400 + k*step);
+        later(() => pads[p].classList.remove("lit"), 400 + k*step + step*0.6);
+      });
+      later(() => { pads.forEach(b => b.disabled = false); setFb("> your turn"); }, 400 + seq.length*step);
+    };
+    pads.forEach((b,i) => b.onclick = () => {
+      if(over) return;
+      b.classList.add("lit"); setTimeout(() => b.classList.remove("lit"), 160);
+      if(i !== seq[pos]){ over = true; pads.forEach(x => x.disabled = true); done(score(), `> corrupted at length ${seq.length}`); return; }
+      pos++;
+      if(pos === seq.length){
+        best = seq.length;
+        if(seq.length >= r.max){ over = true; pads.forEach(x => x.disabled = true); done(100, "> perfect memory 🧠"); return; }
+        seq.push(rnd(0,3)); pads.forEach(x => x.disabled = true); later(play, 600);
+      }
+    });
+    startBtn("[ Play sequence ]", play);
+  },
+
+  math(stage, r){
+    stage.append(header(r.title, `Solve ${r.count} sums in ${r.seconds}s. Time left = bonus.`));
+    const [h, prog, clock] = hud(`0/${r.count}`, `${r.seconds.toFixed(1)}s`);
+    const card = el("div","card"); card.dataset.tag = "CALC"; card.style.cssText = "display:flex;flex-direction:column;gap:14px";
+    const eq = el("div","word","? + ? = ?");
+    const inp = el("input"); inp.inputMode = "numeric"; inp.placeholder = "> answer"; inp.disabled = true; inp.autocomplete = "off";
+    card.append(eq, inp); stage.append(h, card);
+    let n = 0, ans = 0, over = false, left;
+    const next = () => {
+      const op = pick(["+","−","×"]); let a, b;
+      if(op === "×"){ a = rnd(3,12); b = rnd(3,9); ans = a*b; }
+      else if(op === "+"){ a = rnd(12,79); b = rnd(8,49); ans = a+b; }
+      else { a = rnd(30,99); b = rnd(5,29); ans = a-b; }
+      eq.textContent = `${a} ${op} ${b}`; inp.value = "";
+    };
+    inp.addEventListener("input", () => {
+      if(over) return;
+      if(inp.value.trim() === String(ans)){
+        n++; prog.textContent = `${n}/${r.count}`;
+        if(n >= r.count){ over = true; inp.blur(); inp.disabled = true; done(timedScore(n, r.count, left(), r.seconds), "> calculator brain"); } else next();
+      }
+    });
+    startBtn("[ Run ]", () => {
+      inp.disabled = false; inp.focus(); next();
+      left = countdown(r.seconds, clock, () => { if(over) return; over = true; inp.blur(); inp.disabled = true; done(timedScore(n, r.count, 0, r.seconds), `> ${n}/${r.count} — answer was ${ans}`); });
+    }, card);
+  },
+
+  stopwatch(stage, r){
+    stage.append(header(r.title, `Stop the timer at exactly ${r.target.toFixed(2)}s. It vanishes after 1 second. Closer = more points.`));
+    const card = el("div","card"); card.dataset.tag = "CLOCK";
+    const t = el("div","bigtimer","0.00"); card.append(t); stage.append(card);
+    const btn = el("button","btn mashbtn","[ Start ]"); btn.style.height = "120px"; stage.append(btn);
+    let t0 = 0, running = false;
+    btn.onclick = () => {
+      if(!running){
+        running = true; t0 = performance.now(); btn.textContent = "[ STOP ]";
+        every(() => { const s = (performance.now()-t0)/1000; t.textContent = s < 1 ? s.toFixed(2) : "?.??"; }, 20);
+      } else {
+        btn.disabled = true; clearTimers();
+        const s = (performance.now()-t0)/1000; t.textContent = s.toFixed(2);
+        const off = Math.abs(s - r.target);
+        done(lin(off, 0.02, 0.6), `> ${s.toFixed(2)}s — off by ${off.toFixed(2)}`);
+      }
+    };
+  },
+
+  glitch(stage, r){
+    stage.append(header(r.title, `One character is different. ${r.count} grids in ${r.seconds}s.`));
+    const PAIRS = [["0","O"],["l","1"],["8","B"],["5","S"],["Q","O"],["m","n"],["E","F"],["6","b"]];
+    const [h, prog, clock] = hud(`0/${r.count}`, `${r.seconds.toFixed(1)}s`);
+    const grid = el("div","glitchgrid"); stage.append(h, grid);
+    let n = 0, over = false, left;
+    const next = () => {
+      grid.innerHTML = "";
+      const [a,b] = shuffle(pick(PAIRS)); const odd = rnd(0, 48);
+      for(let i=0;i<49;i++){
+        const c = el("button","gcell", i === odd ? b : a);
+        c.onclick = () => {
+          if(over) return;
+          if(i !== odd){ c.style.background = "var(--bad)"; later(() => c.style.background = "", 200); return; }
+          n++; prog.textContent = `${n}/${r.count}`;
+          if(n >= r.count){ over = true; done(timedScore(n, r.count, left(), r.seconds), "> glitch eliminated"); } else next();
+        };
+        grid.append(c);
+      }
+    };
+    startBtn("[ Run ]", () => {
+      next();
+      left = countdown(r.seconds, clock, () => { if(over) return; over = true; done(timedScore(n, r.count, 0, r.seconds), `> ${n}/${r.count} found`); });
+    });
+  },
+
+  mash(stage, r){
+    stage.append(header(r.title, `Tap as fast as you can for ${r.seconds}s. ${r.taps} taps = full points.`));
+    const [h, prog, clock] = hud(`0 taps`, `${r.seconds.toFixed(1)}s`);
+    const bar = el("div","bar"); const fill = el("i"); bar.append(fill);
+    const btn = el("button","btn mashbtn","[ TAP TO START ]"); btn.style.touchAction = "manipulation";
+    stage.append(h, bar, btn);
+    let n = 0, started = false, over = false;
+    btn.addEventListener("pointerdown", e => {
+      e.preventDefault(); if(over) return;
+      if(!started){
+        started = true; btn.textContent = "TAP TAP TAP";
+        countdown(r.seconds, clock, () => { if(over) return; over = true; btn.disabled = true; btn.textContent = `${n} TAPS`; done(100*n/r.taps, `> ${n} taps`); });
+      }
+      n++; prog.textContent = `${n} taps`; fill.style.width = Math.min(100, n/r.taps*100) + "%";
+    });
+  },
+
+  /* ---------- NEW: tap the cheese ---------- */
+  cheesetap(stage, r){
+    stage.append(header(r.title, `Tap every 🧀. Avoid the fakes (−15). ${r.seconds}s.`));
+    const [h, sc, clock] = hud(`PTS 0`, `${r.seconds.toFixed(1)}s`);
+    const arena = el("div","arena"); stage.append(h, arena);
+    const FAKES = ["🧽","🪤","🍋","🧈","🟨"];
+    let pts = 0, over = false, got = 0;
+    const float = (x, y, txt, col) => { const f = el("div","floater",txt); f.style.left = x+"px"; f.style.top = y+"px"; f.style.color = col; arena.append(f); setTimeout(() => f.remove(), 600); };
+    const spawn = () => {
+      if(over) return;
+      const isCheese = Math.random() < 0.62;
+      const it = el("div","item", isCheese ? "🧀" : pick(FAKES));
+      const x = Math.random()*(arena.clientWidth - 60), y = Math.random()*(arena.clientHeight - 60);
+      it.style.left = x+"px"; it.style.top = y+"px";
+      it.addEventListener("pointerdown", e => {
+        e.stopPropagation(); if(over) return;
+        it.remove();
+        if(isCheese){ pts += 10; got++; float(x, y, "+10", "var(--g)"); }
+        else { pts -= 15; float(x, y, "−15", "var(--bad)"); if(navigator.vibrate) navigator.vibrate(60); }
+        sc.textContent = `PTS ${clamp(pts)}`;
+      });
+      arena.append(it);
+      later(() => it.remove(), 850);
+    };
+    startBtn("[ Run ]", () => {
+      spawn(); every(spawn, 480);
+      countdown(r.seconds, clock, () => { if(over) return; over = true; arena.innerHTML = ""; stats.cheesetap = got; done(pts, `> ${got} cheese collected`); });
+    });
+  },
+
+  /* ---------- NEW: count the cheese ---------- */
+  count(stage, r){
+    stage.append(header(r.title, `Cheese flashes for ${(r.flashMs/1000).toFixed(1)}s. How many were there?`));
+    const arena = el("div","arena"); arena.style.height = "280px";
+    const card = el("div","card"); card.dataset.tag = "INPUT"; card.style.cssText = "display:flex;gap:10px";
+    const inp = el("input"); inp.inputMode = "numeric"; inp.placeholder = "> how many?"; inp.disabled = true; inp.autocomplete = "off";
+    const go = el("button","btn","OK"); go.style.width = "90px"; go.disabled = true;
+    card.append(inp, go); stage.append(arena, card);
+    const n = rnd(r.min, r.max);
+    const place = () => {
+      const spots = [];
+      for(let i=0;i<n;i++){
+        let x, y, tries = 0;
+        do{ x = Math.random()*(arena.clientWidth - 44); y = Math.random()*(arena.clientHeight - 44); tries++; }
+        while(tries < 60 && spots.some(s => Math.hypot(s[0]-x, s[1]-y) < 42));
+        spots.push([x,y]);
+        const it = el("div","item","🧀"); it.style.fontSize = "2rem"; it.style.left = x+"px"; it.style.top = y+"px"; arena.append(it);
+      }
+    };
+    const submit = () => {
+      if(finished || inp.value.trim() === "") return;
+      const guess = parseInt(inp.value, 10); const off = Math.abs(guess - n);
+      inp.disabled = true; go.disabled = true; inp.blur();
+      done([100, 60, 30][off] || 0, off === 0 ? `> exactly ${n}. eagle eyes` : `> it was ${n} (you said ${guess})`);
+    };
+    go.onclick = submit; inp.addEventListener("keydown", e => { if(e.key === "Enter") submit(); });
+    startBtn("[ Flash ]", () => {
+      place();
+      later(() => { arena.innerHTML = ""; arena.append(el("div","pad","?")); arena.firstChild.style.height = "100%"; arena.firstChild.style.border = "0";
+        inp.disabled = false; go.disabled = false; inp.focus(); }, r.flashMs);
+    });
+  },
+
+  /* ---------- NEW: arrow rush ---------- */
+  arrows(stage, r){
+    stage.append(header(r.title, `Tap the arrow that matches. As many as you can in ${r.seconds}s. Wrong = −5.`));
+    const [h, sc, clock] = hud(`PTS 0`, `${r.seconds.toFixed(1)}s`);
+    const card = el("div","card"); card.dataset.tag = "SIGNAL";
+    const big = el("div","bigtimer","·"); card.append(big);
+    const pad = el("div","cross");
+    const ARR = ["←","↑","→","↓"]; const pos = {"↑":1,"←":3,"→":5,"↓":7};
+    const btns = {};
+    for(let i=0;i<9;i++){
+      const a = Object.keys(pos).find(k => pos[k] === i);
+      if(a){ const b = el("button","choice",a); b.disabled = true; btns[a] = b; pad.append(b); }
+      else pad.append(el("div"));
+    }
+    stage.append(h, card, pad);
+    let cur, pts = 0, over = false, hits = 0;
+    const next = () => { let a; do{ a = pick(ARR); }while(a === cur); cur = a; big.textContent = a; };
+    Object.entries(btns).forEach(([a,b]) => b.onclick = () => {
+      if(over) return;
+      if(a === cur){ pts += 5; hits++; } else { pts -= 5; b.classList.add("wrong"); setTimeout(() => b.classList.remove("wrong"), 250); }
+      sc.textContent = `PTS ${clamp(pts)}`; next();
+    });
+    startBtn("[ Run ]", () => {
+      Object.values(btns).forEach(b => b.disabled = false); next();
+      countdown(r.seconds, clock, () => { if(over) return; over = true; Object.values(btns).forEach(b => b.disabled = true); done(pts, `> ${hits} hits`); });
+    });
+  },
+
+  /* ---------- NEW: spot the shade ---------- */
+  shade(stage, r){
+    stage.append(header(r.title, `One square is a slightly different green. It gets harder each level. ${r.seconds}s.`));
+    const [h, lv, clock] = hud(`LEVEL 0`, `${r.seconds.toFixed(1)}s`);
+    const grid = el("div","shadegrid"); stage.append(h, grid);
+    let level = 0, over = false;
+    const next = () => {
+      grid.innerHTML = "";
+      const hue = rnd(110, 150), sat = rnd(55, 85), light = rnd(30, 50);
+      const delta = Math.max(3, 22 - level*1.6);
+      const odd = rnd(0, 15);
+      for(let i=0;i<16;i++){
+        const b = el("button");
+        b.style.background = `hsl(${hue} ${sat}% ${i === odd ? light + delta : light}%)`;
+        b.onclick = () => {
+          if(over) return;
+          if(i === odd){ level++; lv.textContent = `LEVEL ${level}`; next(); }
+          else { b.style.outline = "2px solid var(--bad)"; }
+        };
+        grid.append(b);
+      }
+    };
+    startBtn("[ Run ]", () => {
+      next();
+      countdown(r.seconds, clock, () => { if(over) return; over = true; done(level * 8, `> reached level ${level}`); });
+    });
+  },
+
+  /* ---------- NEW: number hunt 1→16 ---------- */
+  numbers(stage, r){
+    stage.append(header(r.title, `Tap 1 → 16 in order as fast as you can.`));
+    const [h, nx, clock] = hud(`NEXT: 1`, `0.0s`);
+    const grid = el("div","numgrid"); stage.append(h, grid);
+    let want = 1, t0 = 0;
+    shuffle(Array.from({length:16}, (_,i) => i+1)).forEach(v => {
+      const c = el("button","gcell", String(v)); c.disabled = true;
+      c.onclick = () => {
+        if(finished) return;
+        if(v !== want){ c.style.background = "var(--bad)"; later(() => c.style.background = "", 200); return; }
+        c.classList.add("hit"); want++; nx.textContent = want > 16 ? "DONE" : `NEXT: ${want}`;
+        if(want > 16){ const ms = performance.now() - t0; stats.numbers = Math.round(ms); done(lin(ms, r.best, r.worst), `> cleared in ${secs(ms)}`); }
+      };
+      grid.append(c);
+    });
+    startBtn("[ Run ]", () => {
+      grid.querySelectorAll("button").forEach(b => b.disabled = false);
+      t0 = performance.now();
+      every(() => clock.textContent = ((performance.now()-t0)/1000).toFixed(1) + "s", 100);
+    });
+  },
+};
+
+/* ======================= RESULTS ======================= */
+const verdictFor = s => VERDICTS.find(([min]) => s/MAX >= min)[1];
+const block = p => p >= 80 ? "🟩" : p >= 40 ? "🟨" : p > 0 ? "🟥" : "⬛";
+
+function breakdown(container, rounds){
+  container.innerHTML = "";
+  R.forEach((r,i) => {
+    const p = rounds && rounds[i] != null ? rounds[i] : 0;
+    const row = el("div","brow");
+    const b = el("div","b"); const f = el("i"); f.style.width = p + "%"; b.append(f);
+    row.append(el("span","lbl",labelOf(r)), b, el("span","v",String(p)));
+    container.append(row);
+  });
+}
+
+async function finish(){
+  $("barFill").style.width = "100%";
+  $("finalScore").textContent = total;
+  $("finalTotal").textContent = `/${MAX}`;
+  $("verdict").textContent = verdictFor(total);
+  $("grid").textContent = results.map(block).join("");
+  breakdown($("myBreak"), results);
+  show("s-result");
+  if(total/MAX >= 0.7) rain();
+  $("rank").textContent = "> uploading score...";
+  await saveScore({ name: player, total, max: MAX, rounds: results, stats, at: Date.now() });
+  const all = await refreshLB("lbEnd", player);
+  const ranked = bestPerName(all);
+  const pos = ranked.findIndex(e => e.name.toLowerCase() === player.toLowerCase());
+  $("rank").textContent = pos >= 0 ? `> rank #${pos+1} of ${ranked.length}${DB ? "" : " (this device)"}` : "";
+}
+
+/* ======================= LEADERBOARD ======================= */
+let lbStatus = "";
+function loadLocal(){ try{ return JSON.parse(localStorage.getItem(LOCAL_KEY)) || []; }catch{ return []; } }
+function saveLocal(list){ try{ localStorage.setItem(LOCAL_KEY, JSON.stringify(list.slice(-200))); }catch{} }
+
+async function fetchAll(){
+  if(!DB){ lbStatus = "> local mode: scores saved on this device only"; return loadLocal(); }
+  try{
+    const res = await fetch(`${DB}/scores.json`, {cache:"no-store"});
+    if(!res.ok) throw new Error(res.status);
+    const data = await res.json() || {};
+    lbStatus = "> live · synced with everyone";
+    return Object.values(data).filter(e => e && typeof e.name === "string" && typeof e.total === "number");
+  }catch(err){
+    lbStatus = "> offline: couldn't reach the leaderboard";
+    return loadLocal();
+  }
+}
+async function saveScore(entry){
+  const local = loadLocal(); local.push(entry); saveLocal(local);
+  if(!DB) return;
+  try{
+    await fetch(`${DB}/scores.json`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(entry)});
+  }catch{}
+}
+function bestPerName(all){
+  const m = new Map();
+  all.forEach(e => { const k = e.name.trim().toLowerCase(); const cur = m.get(k); if(!cur || e.total > cur.total) m.set(k, e); });
+  return [...m.values()].sort((a,b) => b.total - a.total);
+}
+
+async function refreshLB(id, me){
+  const box = $(id);
+  if(!box.childElementCount) box.append(el("p","empty","> loading..."));
+  const all = await fetchAll();
+  renderLB(box, all, me);
+  return all;
+}
+
+function renderLB(box, all, me){
+  box.innerHTML = "";
+  const head = el("div","lbhead"); head.append(el("h2",null,"TOP AGENTS"));
+  const rb = el("button","mini","↻ refresh"); rb.onclick = () => refreshLB(box.id, me); head.append(rb);
+  box.append(head);
+  const ranked = bestPerName(all);
+  if(!ranked.length){ box.append(el("p","empty","> no records yet. be the first.")); }
+  ranked.slice(0, 25).forEach((e,n) => {
+    const row = el("div","lbrow" + (me && e.name.toLowerCase() === me.toLowerCase() ? " me" : ""));
+    const main = el("div","main");
+    main.append(el("span","rk", n === 0 ? "♛" : `${n+1}.`), el("span","nm2", e.name), el("span","pts", `${e.total}`));
+    const brk = el("div","brk"); breakdown(brk, e.rounds);
+    row.append(main, brk);
+    row.onclick = () => row.classList.toggle("open");
+    box.append(row);
+  });
+  if(ranked.length) box.append(el("p","empty","> tap a name to see their round-by-round"));
+
+  /* records: best player for every round, plus fastest cheese typing */
+  if(all.length){
+    const det = el("details"); det.append(el("summary",null,"🏅 RECORDS (best per round)"));
+    const grid = el("div","rec");
+    const cheese = all.filter(e => e.stats && e.stats.cheese).sort((a,b) => a.stats.cheese - b.stats.cheese)[0];
+    const react  = all.filter(e => e.stats && e.stats.reaction).sort((a,b) => a.stats.reaction - b.stats.reaction)[0];
+    if(cheese) grid.append(el("span",null,"🧀 fastest cheese typer"), el("span",null,`${cheese.name} · ${secs(cheese.stats.cheese)}`));
+    if(react)  grid.append(el("span",null,"⚡ fastest reaction"), el("span",null,`${react.name} · ${react.stats.reaction}ms`));
+    R.forEach((r,i) => {
+      if(r.type === "mc") return;
+      const top = all.filter(e => e.rounds && e.rounds[i] != null).sort((a,b) => b.rounds[i] - a.rounds[i])[0];
+      if(top) grid.append(el("span",null,labelOf(r)), el("span",null,`${top.name} · ${top.rounds[i]}`));
+    });
+    det.append(grid); box.append(det);
+  }
+  box.append(el("p","status", lbStatus));
+}
+refreshLB("lbStart");
+
+/* ======================= SHARE ======================= */
+$("shareBtn").onclick = async () => {
+  const extra = [stats.cheese ? `🧀 ${secs(stats.cheese)}` : "", stats.reaction ? `⚡ ${stats.reaction}ms` : ""].filter(Boolean).join("  ");
+  const text = `> How well do you know ${QUIZ.name}?\n${player}: ${total}/${MAX} pts — ${verdictFor(total)}\n${$("grid").textContent}${extra ? "\n"+extra : ""}\n${$("rank").textContent.replace("> ","")}\n${location.href.split("?")[0]}`;
+  if(navigator.share){ try{ await navigator.share({text}); return; }catch{} }
+  try{ await navigator.clipboard.writeText(text); toast("> copied. paste in the group chat"); }
+  catch{ toast("> couldn't copy — screenshot it"); }
+};
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),2200); }
+
+function rain(){
+  const c = $("confetti"), chars = "01アイウエオカキクケコｱｲｳ#$%&";
+  for(let i=0;i<60;i++){
+    const p = el("i", null, Array.from({length:rnd(4,10)}, () => pick(chars)).join("\n"));
+    p.style.whiteSpace = "pre"; p.style.lineHeight = "1";
+    p.style.left = Math.random()*100+"vw";
+    p.style.animationDuration = 1.6+Math.random()*2+"s";
+    p.style.animationDelay = Math.random()*.8+"s";
+    p.style.opacity = .4 + Math.random()*.6;
+    c.append(p);
+  }
+  setTimeout(()=>c.innerHTML="",5000);
+}
+</script>
+</body>
+</html>
