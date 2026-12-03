@@ -33,6 +33,11 @@
      arrows    → tap the matching arrow as many times as you can in `seconds`
      shade     → find the slightly different square; it gets harder
      numbers   → tap 1 → 16 in order as fast as you can
+     mic       → say "cheese" into the mic. SECRET: scored by loudness
+                 (quiet dB = 0 pts, loud dB = 100). Revealed at the end.
+
+   Korean: q_ko / choices_ko / roast_ko and intro_ko / interlude_ko are used
+   when a player picks 한국어 on the login screen.
    Multiple-choice options are shuffled every play.
    Rounds play in the order listed — rearrange or delete freely.
    ===================================================================== */
@@ -51,6 +56,16 @@ const QUIZ = {
     "",
     "⚠ PHONE ONLY to keep it fair. No laptops.",
   ],
+  intro_ko: [
+    "네 동기 얼마나 잘 알아?",
+    "네 여친 얼마나 잘 알아?",
+    "...",
+    "네 여친의 동기 얼마나 잘 알아?",
+    "",
+    "먼저: 아무도 모를 것 같은 질문 세 개. 그냥 찍어.",
+    "",
+    "⚠ 공정하게 폰으로만 하기. 노트북 금지.",
+  ],
   // Shown after round number `interludeAfter`
   interludeAfter: 3,
   interlude: [
@@ -60,21 +75,33 @@ const QUIZ = {
     "You only have one shot…",
     "one opportunity to make me proud!",
   ],
+  interlude_ko: [
+    "SIKE!",
+    "이제 진짜 재밌는 거 할 차례.",
+    "",
+    "기회는 단 한 번…",
+    "날 자랑스럽게 만들 단 한 번의 기회!",
+  ],
   rounds: [
     { type: "mc", label: "Q_HOSPITAL", q: "Which hospital was I born at?",
       choices: ["Evanston Children's Hospital", "Northwestern Memorial Hospital", "Lurie Children's Hospital", "St. Francis Hospital"],
-      answer: 3, roast: "You weren't there, but still." },
+      answer: 3, roast: "You weren't there, but still.",
+      q_ko: "나는 어느 병원에서 태어났을까?",
+      choices_ko: ["에번스턴 어린이 병원", "노스웨스턴 메모리얼 병원", "루리 어린이 병원", "세인트 프랜시스 병원"],
+      roast_ko: "거기 없었겠지만, 그래도." },
     { type: "mc", label: "Q_PODCAST", q: "What's my favorite podcast right now?",
       choices: ["Andrew Huberman Podcast", "HealthyGamerGG", "Cortex", "Lex Fridman Podcast"],
-      answer: 1 },
+      answer: 1, q_ko: "요즘 내가 제일 좋아하는 팟캐스트는?" },
     { type: "mc", label: "Q_SCHOOL", q: "What's the name of my elementary school?",
       choices: ["Eisenhower Elementary School", "Lincoln Elementary School", "Washington Elementary School", "Mark Delay Elementary School"],
-      answer: 3 },
+      answer: 3, q_ko: "내 초등학교 이름은?",
+      choices_ko: ["아이젠하워 초등학교", "링컨 초등학교", "워싱턴 초등학교", "마크 딜레이 초등학교"] },
     { type: "reaction",  title: "THINK_FAST.exe", best: 180, worst: 600 },
     { type: "cheesetap", title: "CHEESE_TAP.exe", seconds: 10 },
     { type: "targets",   title: "WHACK_A_NODE.exe", count: 8, seconds: 6 },
     { type: "stroop",    title: "COLOR_JAM.exe", count: 6, seconds: 9 },
     { type: "type",      title: "CHEESE_RACE.exe", word: "cheese", best: 1000, worst: 4000 },
+    { type: "mic",       title: "SAY_CHEESE.exe", seconds: 3, quiet: -45, loud: -8 },
     { type: "memory",    title: "MEMORY_DUMP.exe", start: 3, max: 8 },
     { type: "count",     title: "CHEESE_COUNT.exe", min: 9, max: 17, flashMs: 1500 },
     { type: "math",      title: "QUICK_MATH.exe", count: 5, seconds: 15 },
@@ -240,6 +267,11 @@ const QUIZ = {
   .numgrid .gcell{font-size:1.8rem;aspect-ratio:1}
   .numgrid .gcell.hit{background:var(--g);color:#000;text-shadow:none}
   .rank{text-align:center;color:var(--g2)}
+  .langrow{display:flex;gap:8px;margin-top:12px}
+  .lang{flex:1;font:inherit;font-size:1rem;padding:10px;background:transparent;border:1px solid var(--dim);color:var(--g2);cursor:pointer;border-radius:0}
+  .lang.on{background:var(--g);color:#000;border-color:var(--g);text-shadow:none}
+  .pad small{display:block;font-size:1.4rem;margin-top:8px}
+  .rec-dot{color:var(--bad);animation:blink .8s steps(1) infinite}
   .tlog{font-family:var(--pix);font-size:1.9rem;line-height:1.15;white-space:pre-wrap;text-shadow:var(--glow);word-break:keep-all}
   .tlog .ln{display:block;min-height:1.15em}
   .tlog .ln::before{content:"> ";color:var(--g2)}
@@ -259,8 +291,9 @@ const QUIZ = {
     <h1>How well do you know <span class="nm" id="ownerName"></span>?</h1>
     <p class="sub" id="startSub"></p>
     <div class="card" data-tag="LOGIN">
-      <label for="player">&gt; enter_username:</label>
+      <label for="player" id="playerLbl">&gt; enter_username:</label>
       <input id="player" maxlength="16" placeholder="your name" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="langrow"><button class="lang" data-l="en">ENGLISH</button><button class="lang" data-l="ko">한국어</button></div>
       <div style="height:12px"></div>
       <button class="btn" id="startBtn" disabled>[ Initiate ]</button>
     </div>
@@ -312,6 +345,14 @@ const DB = (QUIZ.firebaseUrl || "").trim().replace(/\/+$/, "");
 const LOCAL_KEY = "kmq-v4-" + QUIZ.name;
 const labelOf = r => r.label || r.title || r.q;
 
+const VERDICTS_KO = [
+  [0.9,  "ROOT ACCESS. 스토커 인정 👀"],
+  [0.75, "ADMIN: 공인 베프"],
+  [0.6,  "USER: 관심은 있네"],
+  [0.4,  "GUEST: 애매한 우정"],
+  [0.2,  "UNKNOWN: 우리 아는 사이?"],
+  [0,    "침입자 감지 🚨"],
+];
 const VERDICTS = [
   [0.9,  "ROOT ACCESS. Okay stalker 👀"],
   [0.75, "ADMIN: certified bestie"],
@@ -321,10 +362,25 @@ const VERDICTS = [
   [0,    "INTRUDER DETECTED 🚨"],
 ];
 
+let lang = (() => { try{ return localStorage.getItem("kmq-lang") || "en"; }catch{ return "en"; } })();
+const K = () => lang === "ko";
+const L = (en, ko) => K() ? ko : en;
+function applyLang(){
+  document.querySelectorAll(".lang").forEach(b => b.classList.toggle("on", b.dataset.l === lang));
+  document.documentElement.lang = lang;
+  $("playerLbl").textContent = L("> enter_username:", "> 이름 입력:");
+  $("player").placeholder = L("your name", "이름");
+  $("startBtn").textContent = L("[ Initiate ]", "[ 시작하기 ]");
+  $("startSub").textContent = L(`${TOTAL} rounds · up to 100 pts each · faster = more points. No googling.`,
+                                `${TOTAL}라운드 · 라운드당 최대 100점 · 빠를수록 고득점. 검색 금지.`);
+}
+document.querySelectorAll(".lang").forEach(b => b.onclick = () => { lang = b.dataset.l; try{ localStorage.setItem("kmq-lang", lang); }catch{} applyLang(); });
+
+let hiddenPts = 0;
 let player = "", idx = 0, total = 0, results = [], stats = {}, timers = [], finished = false;
 
 $("ownerName").textContent = QUIZ.name;
-$("startSub").textContent = `${TOTAL} rounds · up to 100 pts each · faster = more points. No googling.`;
+applyLang();
 
 (function boot(){
   const desktop = !matchMedia("(pointer: coarse)").matches;
@@ -367,7 +423,9 @@ function hud(a, b){
 }
 function header(label, text){ const c = el("div","card"); c.dataset.tag = label; c.append(el("p","qtext",text)); return c; }
 function startBtn(label, onGo, parent){
-  const b = el("button","btn",label || "[ Run ]");
+  const KO = {"[ Run ]":"[ 시작 ]","[ Play sequence ]":"[ 순서 보기 ]","[ Flash ]":"[ 보기 ]"};
+  label = label || "[ Run ]"; if(K() && KO[label]) label = KO[label];
+  const b = el("button","btn",label);
   b.onclick = () => { b.remove(); onGo(); };
   (parent || $("stage")).append(b); return b;
 }
@@ -382,8 +440,8 @@ $("againBtn").onclick = () => { show("s-start"); refreshLB("lbStart"); };
 
 function start(){
   player = $("player").value.trim().slice(0,16);
-  idx = 0; total = 0; results = []; stats = {};
-  terminal(QUIZ.intro || [], "[ Begin ]", () => { show("s-quiz"); renderRound(); });
+  idx = 0; total = 0; results = []; stats = {}; hiddenPts = 0;
+  terminal((K() && QUIZ.intro_ko) || QUIZ.intro || [], L("[ Begin ]", "[ 시작 ]"), () => { show("s-quiz"); renderRound(); });
 }
 
 /* types lines out one character at a time, then shows a continue button */
@@ -416,25 +474,27 @@ function renderRound(){
   clearTimers(); finished = false;
   const r = R[idx];
   $("qCount").textContent = `[${String(idx+1).padStart(2,"0")}/${String(TOTAL).padStart(2,"0")}]`;
-  $("liveScore").textContent = `PTS: ${total}`;
+  $("liveScore").textContent = `PTS: ${total - hiddenPts}`;
   $("barFill").style.width = (idx/TOTAL*100) + "%";
   setFb("");
   const stage = $("stage"); stage.innerHTML = "";
   GAMES[r.type](stage, r);
 }
 
-function done(points, msg){
+function done(points, msg, opts = {}){
   if(finished) return; finished = true;
   clearTimers();
   const pts = clamp(points);
   total += pts; results.push(pts);
-  if(pts < 40 && navigator.vibrate) navigator.vibrate(120);
-  $("liveScore").textContent = `PTS: ${total}`;
-  setFb(`${msg}  [+${pts}]`, pts >= 50 ? "good" : "bad");
+  if(opts.hidden) hiddenPts += pts;
+  else if(pts < 40 && navigator.vibrate) navigator.vibrate(120);
+  $("liveScore").textContent = `PTS: ${total - hiddenPts}`;
+  if(opts.hidden) setFb(msg, "good");
+  else setFb(`${msg}  [+${pts}]`, pts >= 50 ? "good" : "bad");
   setTimeout(() => {
     idx++;
     if(idx >= TOTAL) return finish();
-    if(idx === QUIZ.interludeAfter && QUIZ.interlude) terminal(QUIZ.interlude, "[ Let's go ]", () => { show("s-quiz"); renderRound(); });
+    if(idx === QUIZ.interludeAfter && QUIZ.interlude) terminal((K() && QUIZ.interlude_ko) || QUIZ.interlude, L("[ Let's go ]", "[ 가자 ]"), () => { show("s-quiz"); renderRound(); });
     else renderRound();
   }, 1800);
 }
@@ -442,9 +502,10 @@ function done(points, msg){
 /* ======================= GAMES ======================= */
 const GAMES = {
   mc(stage, r){
-    stage.append(header(`QUERY_${String(idx+1).padStart(2,"0")}`, r.q));
+    const q = (K() && r.q_ko) || r.q, choices = (K() && r.choices_ko) || r.choices, roast = (K() && r.roast_ko) || r.roast;
+    stage.append(header(`QUERY_${String(idx+1).padStart(2,"0")}`, q));
     const box = el("div","choices"); let locked = false;
-    shuffle(r.choices.map((text,i)=>({text,i}))).forEach((c,n) => {
+    shuffle(choices.map((text,i)=>({text,i}))).forEach((c,n) => {
       const b = el("button","choice");
       b.append(el("span","k",`[${"ABCD"[n]}]`), el("span",null,c.text));
       b.dataset.i = c.i;
@@ -455,7 +516,7 @@ const GAMES = {
         box.querySelectorAll(".choice").forEach(x => {
           if(+x.dataset.i === r.answer) x.classList.add("right"); else if(x !== b) x.classList.add("dim");
         });
-        done(right ? 100 : 0, right ? pick(["> ACCESS GRANTED","> correct. obviously.","> bestie behavior"]) : "> " + (r.roast || pick(["ACCESS DENIED","wrong 💀","error: friendship not found"])));
+        done(right ? 100 : 0, right ? pick(L(["> ACCESS GRANTED","> correct. obviously.","> bestie behavior"], ["> 접속 승인","> 정답. 당연하지.","> 찐친 인증"])) : "> " + (roast || pick(L(["ACCESS DENIED","wrong 💀","error: friendship not found"], ["접속 거부","땡 💀","오류: 우정을 찾을 수 없음"]))));
       };
       box.append(b);
     });
@@ -463,7 +524,7 @@ const GAMES = {
   },
 
   reaction(stage, r){
-    stage.append(header(r.title, `Tap the instant it turns green. Faster = more points.`));
+    stage.append(header(r.title, L(`Tap the instant it turns green. Faster = more points.`, `초록색으로 바뀌는 순간 탭! 빠를수록 고득점.`)));
     const pad = el("div","pad","[ TAP TO ARM ]"); stage.append(pad);
     let state = "idle", t0 = 0;
     pad.addEventListener("pointerdown", () => {
@@ -482,7 +543,7 @@ const GAMES = {
   },
 
   targets(stage, r){
-    stage.append(header(r.title, `Hit ${r.count} nodes in ${r.seconds}s. Time left = bonus.`));
+    stage.append(header(r.title, L(`Hit ${r.count} nodes in ${r.seconds}s. Time left = bonus.`, `${r.seconds}초 안에 노드 ${r.count}개 터치. 남은 시간 = 보너스.`)));
     const [h, hits, clock] = hud(`HITS 0/${r.count}`, `${r.seconds.toFixed(1)}s`);
     const arena = el("div","arena"); stage.append(h, arena);
     let n = 0, over = false, left;
@@ -506,8 +567,9 @@ const GAMES = {
   },
 
   stroop(stage, r){
-    stage.append(header(r.title, `Tap the COLOR the word is drawn in — not what it says. ${r.count} in ${r.seconds}s.`));
+    stage.append(header(r.title, L(`Tap the COLOR the word is drawn in — not what it says. ${r.count} in ${r.seconds}s.`, `글자의 “색깔”을 탭 — 글자 뜻 말고! ${r.seconds}초에 ${r.count}개.`)));
     const COLORS = [["RED","#ff3b5c"],["BLUE","#3bb8ff"],["YELLOW","#ffd23b"],["PINK","#ff5cf0"]];
+    const NM = n => K() ? {RED:"빨강",BLUE:"파랑",YELLOW:"노랑",PINK:"분홍"}[n] : n;
     const [h, prog, clock] = hud(`0/${r.count}`, `${r.seconds.toFixed(1)}s`);
     const card = el("div","card"); card.dataset.tag = "INPUT";
     const word = el("div","stroopword","????"); card.append(word);
@@ -515,13 +577,13 @@ const GAMES = {
     let n = 0, over = false, ink, left;
     const next = () => {
       const w = pick(COLORS); let c; do{ c = pick(COLORS); }while(c === w);
-      ink = c[0]; word.textContent = w[0]; word.style.color = c[1]; word.style.textShadow = `0 0 10px ${c[1]}88`;
+      ink = c[0]; word.textContent = NM(w[0]); word.style.color = c[1]; word.style.textShadow = `0 0 10px ${c[1]}88`;
     };
     COLORS.forEach(([name]) => {
-      const b = el("button","choice",name); b.disabled = true;
+      const b = el("button","choice",NM(name)); b.disabled = true;
       b.onclick = () => {
         if(over) return;
-        if(name !== ink){ over = true; b.classList.add("wrong"); done(timedScore(n, r.count, 0, r.seconds), `> that was ${ink}. ${n}/${r.count}`); return; }
+        if(name !== ink){ over = true; b.classList.add("wrong"); done(timedScore(n, r.count, 0, r.seconds), `> ${NM(ink)}! ${n}/${r.count}`); return; }
         n++; prog.textContent = `${n}/${r.count}`;
         if(n >= r.count){ over = true; done(timedScore(n, r.count, left(), r.seconds), "> color decoder: online"); } else next();
       };
@@ -534,7 +596,7 @@ const GAMES = {
   },
 
   type(stage, r){
-    stage.append(header(r.title, `Type “${r.word}” as fast as you can. Faster = more points.`));
+    stage.append(header(r.title, L(`Type “${r.word}” as fast as you can. Faster = more points.`, `“${r.word}” 최대한 빨리 입력 (영어 키보드!). 빠를수록 고득점.`)));
     const card = el("div","card"); card.dataset.tag = "TERMINAL"; card.style.cssText = "display:flex;flex-direction:column;gap:14px";
     const word = el("div","word","READY?");
     const inp = el("input"); inp.placeholder = "> _";
@@ -553,7 +615,7 @@ const GAMES = {
   },
 
   memory(stage, r){
-    stage.append(header(r.title, `Repeat the sequence. It gets 1 longer each level (${r.start}→${r.max}).`));
+    stage.append(header(r.title, L(`Repeat the sequence. It gets 1 longer each level (${r.start}→${r.max}).`, `순서 그대로 따라 하기. 레벨마다 1개씩 늘어남 (${r.start}→${r.max}).`)));
     const [h, lvl] = hud(`LENGTH ${r.start}`, "");
     const icons = ["▲","■","●","◆"];
     const grid = el("div","memgrid");
@@ -587,7 +649,7 @@ const GAMES = {
   },
 
   math(stage, r){
-    stage.append(header(r.title, `Solve ${r.count} sums in ${r.seconds}s. Time left = bonus.`));
+    stage.append(header(r.title, L(`Solve ${r.count} sums in ${r.seconds}s. Time left = bonus.`, `${r.seconds}초 안에 계산 ${r.count}개. 남은 시간 = 보너스.`)));
     const [h, prog, clock] = hud(`0/${r.count}`, `${r.seconds.toFixed(1)}s`);
     const card = el("div","card"); card.dataset.tag = "CALC"; card.style.cssText = "display:flex;flex-direction:column;gap:14px";
     const eq = el("div","word","? + ? = ?");
@@ -615,7 +677,7 @@ const GAMES = {
   },
 
   stopwatch(stage, r){
-    stage.append(header(r.title, `Stop the timer at exactly ${r.target.toFixed(2)}s. It vanishes after 1 second. Closer = more points.`));
+    stage.append(header(r.title, L(`Stop the timer at exactly ${r.target.toFixed(2)}s. It vanishes after 1 second. Closer = more points.`, `정확히 ${r.target.toFixed(2)}초에 멈추기. 1초 후 숫자가 사라짐. 가까울수록 고득점.`)));
     const card = el("div","card"); card.dataset.tag = "CLOCK";
     const t = el("div","bigtimer","0.00"); card.append(t); stage.append(card);
     const btn = el("button","btn mashbtn","[ Start ]"); btn.style.height = "120px"; stage.append(btn);
@@ -634,7 +696,7 @@ const GAMES = {
   },
 
   glitch(stage, r){
-    stage.append(header(r.title, `One character is different. ${r.count} grids in ${r.seconds}s.`));
+    stage.append(header(r.title, L(`One character is different. ${r.count} grids in ${r.seconds}s.`, `하나만 다른 글자 찾기. ${r.seconds}초에 ${r.count}판.`)));
     const PAIRS = [["0","O"],["l","1"],["8","B"],["5","S"],["Q","O"],["m","n"],["E","F"],["6","b"]];
     const [h, prog, clock] = hud(`0/${r.count}`, `${r.seconds.toFixed(1)}s`);
     const grid = el("div","glitchgrid"); stage.append(h, grid);
@@ -660,7 +722,7 @@ const GAMES = {
   },
 
   mash(stage, r){
-    stage.append(header(r.title, `Tap as fast as you can for ${r.seconds}s. ${r.taps} taps = full points.`));
+    stage.append(header(r.title, L(`Tap as fast as you can for ${r.seconds}s. ${r.taps} taps = full points.`, `${r.seconds}초 동안 최대한 빨리 연타! ${r.taps}번 = 만점.`)));
     const [h, prog, clock] = hud(`0 taps`, `${r.seconds.toFixed(1)}s`);
     const bar = el("div","bar"); const fill = el("i"); bar.append(fill);
     const btn = el("button","btn mashbtn","[ TAP TO START ]"); btn.style.touchAction = "manipulation";
@@ -678,7 +740,7 @@ const GAMES = {
 
   /* ---------- NEW: tap the cheese ---------- */
   cheesetap(stage, r){
-    stage.append(header(r.title, `Tap every 🧀. Avoid the fakes (−15). ${r.seconds}s.`));
+    stage.append(header(r.title, L(`Tap every 🧀. Avoid the fakes (−15). ${r.seconds}s.`, `🧀만 탭! 가짜 누르면 −15점. ${r.seconds}초.`)));
     const [h, sc, clock] = hud(`PTS 0`, `${r.seconds.toFixed(1)}s`);
     const arena = el("div","arena"); stage.append(h, arena);
     const FAKES = ["🧽","🪤","🍋","🧈","🟨"];
@@ -708,7 +770,7 @@ const GAMES = {
 
   /* ---------- NEW: count the cheese ---------- */
   count(stage, r){
-    stage.append(header(r.title, `Cheese flashes for ${(r.flashMs/1000).toFixed(1)}s. How many were there?`));
+    stage.append(header(r.title, L(`Cheese flashes for ${(r.flashMs/1000).toFixed(1)}s. How many were there?`, `치즈가 ${(r.flashMs/1000).toFixed(1)}초 동안 보여요. 몇 개였을까?`)));
     const arena = el("div","arena"); arena.style.height = "280px";
     const card = el("div","card"); card.dataset.tag = "INPUT"; card.style.cssText = "display:flex;gap:10px";
     const inp = el("input"); inp.inputMode = "numeric"; inp.placeholder = "> how many?"; inp.disabled = true; inp.autocomplete = "off";
@@ -741,7 +803,7 @@ const GAMES = {
 
   /* ---------- NEW: arrow rush ---------- */
   arrows(stage, r){
-    stage.append(header(r.title, `Tap the arrow that matches. As many as you can in ${r.seconds}s. Wrong = −5.`));
+    stage.append(header(r.title, L(`Tap the arrow that matches. As many as you can in ${r.seconds}s. Wrong = −5.`, `같은 화살표 탭. ${r.seconds}초 동안 최대한 많이. 틀리면 −5.`)));
     const [h, sc, clock] = hud(`PTS 0`, `${r.seconds.toFixed(1)}s`);
     const card = el("div","card"); card.dataset.tag = "SIGNAL";
     const big = el("div","bigtimer","·"); card.append(big);
@@ -769,7 +831,7 @@ const GAMES = {
 
   /* ---------- NEW: spot the shade ---------- */
   shade(stage, r){
-    stage.append(header(r.title, `One square is a slightly different green. It gets harder each level. ${r.seconds}s.`));
+    stage.append(header(r.title, L(`One square is a slightly different green. It gets harder each level. ${r.seconds}s.`, `하나만 살짝 다른 초록색 찾기. 갈수록 어려워짐. ${r.seconds}초.`)));
     const [h, lv, clock] = hud(`LEVEL 0`, `${r.seconds.toFixed(1)}s`);
     const grid = el("div","shadegrid"); stage.append(h, grid);
     let level = 0, over = false;
@@ -795,9 +857,55 @@ const GAMES = {
     });
   },
 
+  /* ---------- SECRET: loudest cheese (scored by volume, revealed at the end) ---------- */
+  mic(stage, r){
+    stage.append(header(r.title, L(`Say “CHEESE” into the mic 🧀 You get ${r.seconds} seconds.`, `마이크에 대고 “치즈!” 말하기 🧀 ${r.seconds}초.`)));
+    const pad = el("div","pad", L("[ TAP TO RECORD ]", "[ 탭해서 녹음 ]"));
+    stage.append(pad);
+    let state = "idle";
+    pad.onclick = async () => {
+      if(state !== "idle") return; state = "starting";
+      pad.textContent = L("requesting mic...", "마이크 권한 요청 중...");
+      let stream, ctx;
+      try{
+        stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        await ctx.resume();
+      }catch(err){
+        pad.textContent = L("MIC BLOCKED", "마이크 차단됨");
+        stats.loud = 0;
+        done(0, L("> no mic, no cheese 🚫", "> 마이크 없으면 치즈도 없다 🚫"), {hidden:true});
+        return;
+      }
+      const an = ctx.createAnalyser(); an.fftSize = 2048;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      let peak = 0; const t0 = performance.now();
+      state = "rec";
+      pad.className = "pad wait";
+      every(() => {
+        if(state !== "rec") return;
+        an.getFloatTimeDomainData(buf);
+        let s = 0; for(let i=0;i<buf.length;i++) s += buf[i]*buf[i];
+        peak = Math.max(peak, Math.sqrt(s / buf.length));
+        const left = Math.max(0, r.seconds - (performance.now()-t0)/1000);
+        pad.innerHTML = `<span><span class="rec-dot">●</span> REC ${left.toFixed(1)}s<small>${L("SAY CHEESE!", "치즈!")}</small></span>`;
+        if(left <= 0){
+          state = "over";
+          stream.getTracks().forEach(t => t.stop()); ctx.close();
+          const db = 20 * Math.log10(peak || 1e-6);
+          const pts = clamp(100 * (db - r.quiet) / (r.loud - r.quiet));
+          stats.loud = pts;
+          pad.className = "pad"; pad.textContent = L("CHEESE RECEIVED", "치즈 접수 완료");
+          done(pts, L("> cheese recorded. we'll see 👀", "> 치즈 녹음 완료. 두고 보자 👀"), {hidden:true});
+        }
+      }, 40);
+    };
+  },
+
   /* ---------- NEW: number hunt 1→16 ---------- */
   numbers(stage, r){
-    stage.append(header(r.title, `Tap 1 → 16 in order as fast as you can.`));
+    stage.append(header(r.title, L(`Tap 1 → 16 in order as fast as you can.`, `1 → 16 순서대로 최대한 빨리 탭.`)));
     const [h, nx, clock] = hud(`NEXT: 1`, `0.0s`);
     const grid = el("div","numgrid"); stage.append(h, grid);
     let want = 1, t0 = 0;
@@ -820,7 +928,7 @@ const GAMES = {
 };
 
 /* ======================= RESULTS ======================= */
-const verdictFor = s => VERDICTS.find(([min]) => s/MAX >= min)[1];
+const verdictFor = s => (K() ? VERDICTS_KO : VERDICTS).find(([min]) => s/MAX >= min)[1];
 const block = p => p >= 80 ? "🟩" : p >= 40 ? "🟨" : p > 0 ? "🟥" : "⬛";
 
 function breakdown(container, rounds){
@@ -834,7 +942,26 @@ function breakdown(container, rounds){
   });
 }
 
-async function finish(){
+function finish(){
+  if(stats.loud == null) return showResults();
+  terminal(L([
+    "SIKE!",
+    "Remember when you said cheese?",
+    "",
+    "It was secretly a LOUDNESS contest.",
+    `Your cheese volume: ${stats.loud}/100`,
+    stats.loud >= 80 ? "The whole dorm heard that. 📢" : stats.loud >= 40 ? "Respectable cheese." : "Was that a whisper?? 🤏",
+  ], [
+    "SIKE!",
+    "아까 “치즈” 말한 거 기억나?",
+    "",
+    "사실 그건 성량 대결이었다.",
+    `네 치즈 볼륨: ${stats.loud}/100`,
+    stats.loud >= 80 ? "기숙사 전체가 들었음 📢" : stats.loud >= 40 ? "나쁘지 않은 치즈." : "속삭인 거야?? 🤏",
+  ]), L("[ See results ]", "[ 결과 보기 ]"), showResults);
+}
+
+async function showResults(){
   $("barFill").style.width = "100%";
   $("finalScore").textContent = total;
   $("finalTotal").textContent = `/${MAX}`;
@@ -915,6 +1042,8 @@ function renderLB(box, all, me){
     const cheese = all.filter(e => e.stats && e.stats.cheese).sort((a,b) => a.stats.cheese - b.stats.cheese)[0];
     const react  = all.filter(e => e.stats && e.stats.reaction).sort((a,b) => a.stats.reaction - b.stats.reaction)[0];
     if(cheese) grid.append(el("span",null,"🧀 fastest cheese typer"), el("span",null,`${cheese.name} · ${secs(cheese.stats.cheese)}`));
+    const loud = all.filter(e => e.stats && e.stats.loud != null).sort((a,b) => b.stats.loud - a.stats.loud)[0];
+    if(loud)   grid.append(el("span",null,"📢 loudest cheese"), el("span",null,`${loud.name} · ${loud.stats.loud}/100`));
     if(react)  grid.append(el("span",null,"⚡ fastest reaction"), el("span",null,`${react.name} · ${react.stats.reaction}ms`));
     R.forEach((r,i) => {
       if(r.type === "mc") return;
@@ -929,7 +1058,7 @@ refreshLB("lbStart");
 
 /* ======================= SHARE ======================= */
 $("shareBtn").onclick = async () => {
-  const extra = [stats.cheese ? `🧀 ${secs(stats.cheese)}` : "", stats.reaction ? `⚡ ${stats.reaction}ms` : ""].filter(Boolean).join("  ");
+  const extra = [stats.cheese ? `🧀 ${secs(stats.cheese)}` : "", stats.reaction ? `⚡ ${stats.reaction}ms` : "", stats.loud != null ? `📢 ${stats.loud}` : ""].filter(Boolean).join("  ");
   const text = `> How well do you know ${QUIZ.name}?\n${player}: ${total}/${MAX} pts — ${verdictFor(total)}\n${$("grid").textContent}${extra ? "\n"+extra : ""}\n${$("rank").textContent.replace("> ","")}\n${location.href.split("?")[0]}`;
   if(navigator.share){ try{ await navigator.share({text}); return; }catch{} }
   try{ await navigator.clipboard.writeText(text); toast("> copied. paste in the group chat"); }
